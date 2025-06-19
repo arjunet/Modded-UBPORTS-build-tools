@@ -67,13 +67,9 @@ devel-flashable:
       build
     - DEVICE="$(source deviceinfo && echo $deviceinfo_codename)"
     - ./build/prepare-fake-ota.sh out/device_${DEVICE}.tar.xz ota
-    - mkdir -p out
-    - ./build/system-image-from-ota.sh ota/ubuntu_command out
-    - mv out/rootfs.img out/ubuntu.img
+    - mkdir -p images
+    - ./build/system-image-from-ota.sh images/ubuntu_command out
+    - mv images/rootfs.img images/ubuntu.img
   artifacts:
     paths:
-      - out/boot.img
-      - out/init_boot.img
-      - out/vendor_boot.img
-      - out/ubuntu.img
-      - out/dtbo.img
+      - images/*
