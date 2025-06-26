@@ -7,10 +7,37 @@ fi
 HERE=$(pwd)
 source "${HERE}/deviceinfo"
 
+case "$deviceinfo_arch" in
+    arm) ROOTFS_ARCH="armhf" ;;
+    aarch64) ROOTFS_ARCH="arm64" ;;
+    *)
+        print_error "Unsupported architecture: '$deviceinfo_arch'"
+        exit 1
+        ;;
+esac
+
 # Fetches android9 rootfs and generic system image to prepare flashable image from CI-built device tarball
 URL='https://system-image.ubports.com'
-ROOTFS_URL=${ROOTFS_URL:-'https://ci.ubports.com/job/focal-hybris-rootfs-arm64/job/master/lastSuccessfulBuild/artifact/ubuntu-touch-android9plus-rootfs-arm64.tar.gz'}
-OTA_CHANNEL=${OTA_CHANNEL:-'20.04/arm64/android9plus/devel'}
+case "${deviceinfo_ubuntu_touch_release:-focal}" in
+    "focal")
+        DEFAULT_ROOTFS_URL="https://ci.ubports.com/job/ubuntu-touch-rootfs/job/ubports%252Ffocal/lastSuccessfulBuild/artifact/ubuntu-touch-android9plus-rootfs-$ROOTFS_ARCH.tar.gz"
+        DEFAULT_OTA_CHANNEL="20.04/$ROOTFS_ARCH/android9plus/devel"
+        ;;
+    "noble")
+        DEFAULT_ROOTFS_URL="https://ci.ubports.com/job/ubuntu-touch-rootfs/job/main/lastSuccessfulBuild/artifact/ubuntu-touch-android9plus-rootfs-$ROOTFS_ARCH.tar.gz"
+        DEFAULT_OTA_CHANNEL="24.04-1.x/arm64/android9plus/daily"
+        ;;
+    *)
+        # Both overrides need to be specified, if no ubuntu touch release is set
+        if [ -z "${ROOTFS_URL+x}" ] || [ -z "${OTA_CHANNEL+x}" ]; then
+            print_error "Unsupported ubuntu touch release: '$deviceinfo_ubuntu_touch_release'"
+            exit 1
+        fi
+        ;;
+esac
+ROOTFS_URL=${ROOTFS_URL:-$DEFAULT_ROOTFS_URL}
+OTA_CHANNEL=${OTA_CHANNEL:-$DEFAULT_OTA_CHANNEL}
+DEVICE_GENERIC_URL_BASE='https://ci.ubports.com/job/UBportsCommunityPortsJenkinsCI/job/ubports%252Fporting%252Fcommunity-ports%252Fjenkins-ci%252Fgeneric_arm64/job'
 
 case "$deviceinfo_bootimg_os_version" in
     9)
