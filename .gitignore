@@ -1,0 +1,6 @@
+#
+# Ignore unwanted files or directories
+#
+
+# Removes JetBrains stuffs
+.idea
