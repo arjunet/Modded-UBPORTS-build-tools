@@ -57,6 +57,11 @@ drop_python_wrapper() {
 setup_gcc() {
     print_header "Setting up GCC repositories"
 
+    if [ "$deviceinfo_kernel_manifest_branch" ]; then
+        print_info "GCC setup unneeded with bazel"
+        return
+    fi
+
     if [ -n "$deviceinfo_kernel_gcc_toolchain_source" ] && [ -n "$deviceinfo_kernel_gcc_toolchain_dir" ]; then
         fetch_tarball_if_not_existing "$deviceinfo_kernel_gcc_toolchain_source"
         # shellcheck disable=SC2154
@@ -85,6 +90,11 @@ setup_clang() {
     # shellcheck disable=SC2154
     if ! $deviceinfo_kernel_clang_compile; then
         print_info "Compiling with clang is disabled, skipping repo setup"
+        return
+    fi
+
+    if [ "$deviceinfo_kernel_manifest_branch" ]; then
+        print_info "Clang setup is handled with bazel"
         return
     fi
 
@@ -164,7 +174,7 @@ setup_tooling() {
         export DTC_EXT="$TMPDOWN/dtc_ext"
     fi
 
-    if [ -n "$deviceinfo_kernel_llvm_compile" ] && $deviceinfo_kernel_llvm_compile; then
+    if [ -n "$deviceinfo_kernel_llvm_compile" ] && $deviceinfo_kernel_llvm_compile && [ -z "$deviceinfo_kernel_manifest_branch" ]; then
         case "$deviceinfo_halium_version" in
             12)
                 BUILD_TOOLS_BRANCH="master-kernel-build-2021"
@@ -196,6 +206,17 @@ setup_tooling() {
 
 setup_kernel() {
     print_header "Setting up kernel repositories"
+
+    if [ -n "$deviceinfo_kernel_manifest_branch" ]; then
+        [ -d kleaf_repo ] && return
+        mkdir kleaf_repo
+        cd kleaf_repo
+        repo init -u https://android.googlesource.com/kernel/manifest.git -b "${deviceinfo_kernel_manifest_branch}"
+        ln -s "$HERE" .repo/local_manifests
+        repo sync
+        cd -
+        return
+    fi
 
     # shellcheck disable=SC2154
     KERNEL_DIR="$(basename "${deviceinfo_kernel_source}")"

@@ -20,6 +20,32 @@ case "$kernel_arch" in
     *) ARCH="$kernel_arch" ;;
 esac
 
+if [ -n "$deviceinfo_kernel_manifest_branch" ]; then
+    kleaf_repo="$TMPDOWN/kleaf_repo"
+    cd "$kleaf_repo"
+    if [ ! -x "$deviceinfo_kernel_manifest_build_script" ]; then
+        echo "No executable deviceinfo_kernel_manifest_build_script specified!"
+        exit 1
+    fi
+    ln -sf "$OUT" out
+    "$deviceinfo_kernel_manifest_build_script"
+
+    if [ "$deviceinfo_kernel_disable_modules" != "true" ]; then
+        installed_modules="$(dirname $(find out/ -name modules.dep -print -quit))"
+	mkdir -p "$INSTALL_MOD_PATH/lib/modules"
+        ln -sf "$kleaf_repo/$installed_modules" "$INSTALL_MOD_PATH/lib/modules"
+    fi
+
+    kernel_image="$(find out/ -type f -name Image -print -quit)"
+    mkdir -p "$OUT/arch/$ARCH/boot/dts"
+    ln -sf "$kleaf_repo/$kernel_image" "$OUT/arch/$ARCH/boot"
+
+    dtb="$(find out/ -type f -name "$deviceinfo_dtb" -print -quit)"
+    ln -sf "$kleaf_repo/$dtb" $OUT/arch/$ARCH/boot/dts
+
+    exit 0
+fi
+
 if [ -n "$deviceinfo_kernel_clang_compile" ] && $deviceinfo_kernel_clang_compile; then
     # Newer Android kernels no longer support setting CLANG_TRIPLE
     if grep -q CLANG_TRIPLE "$KERNEL_DIR/Makefile"; then

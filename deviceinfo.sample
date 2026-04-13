@@ -59,6 +59,13 @@ deviceinfo_kernel_source="https://gitlab.com/ubports/porting/community-ports/exa
 # Branch of repo
 deviceinfo_kernel_source_branch="main"
 
+# Repo init branch to use for https://android.googlesource.com/kernel/manifest.git base
+# should be specified to build android14-6.1+ kernels with Kleaf/bazel
+deviceinfo_kernel_manifest_branch="common-android14-6.1"
+
+# Script to run inside fully synced kernel repo to build kernel Image, device-specific modules and DTBs
+deviceinfo_kernel_manifest_build_script="kernel_device_modules-6.1/build.sh"
+
 # Defconfig to use, located within the kernel repo (usually a file within arch/*/configs/)
 deviceinfo_kernel_defconfig="halium_yumi_defconfig"
 
