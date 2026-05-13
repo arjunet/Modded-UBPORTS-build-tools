@@ -147,6 +147,13 @@ deviceinfo_bootimg_has_init_boot_partition="false"
 # Size of the init_boot partition (defaults to 8 MiB when unset)
 deviceinfo_init_boot_partition_size="8388608"
 
+# Size of the vendor_boot partition (rarely needed for AVB hash footer, e.g. 100 MiB)
+deviceinfo_vendor_boot_partition_size="$((100*$((2**20))))"
+
+# Whether kernel related bits are split away to a separate vendor_kernel_boot.img from vendor_boot.img
+# Enable for devices launched with Android 13+ with a vendor_kernel_boot partition (mostly QCOM so far)
+deviceinfo_bootimg_has_vendor_kernel_boot_partition="false"
+
 ## DTB(O)
 
 # Whether to use dtc extension or not
@@ -190,11 +197,23 @@ deviceinfo_ramdisk_compression="gzip"
 
 ## Recovery
 
+# Whether to use unified UBports recovery-ramdisk.img artifact from CI
+deviceinfo_use_unified_recovery="true"
+
+# Size of UBports recovery UI elements, mdpi comes with recovery-ramdisk.img as default. Android-recommended values:
+# - ~160 PPI -> mdpi
+# - ~240 PPI -> hdpi
+# - ~320 PPI -> xhdpi
+# - ~480 PPI -> xxhdpi
+# - ~640 PPI -> xxxhdpi
+deviceinfo_unified_recovery_ui_density="mdpi"
+
 # Whether a recovery.img should be generated or not
 #
 # Note: Setting this also requires a separate recovery ramdisk to exist at:
 #  - ./ramdisk-recovery.img
 #  - ./ramdisk-overlay/ramdisk-recovery.img
+# Or alternatively also adding deviceinfo_use_unified_recovery="true"
 #
 # It is possible to overlay (replace) files of the ramdisk with files placed into:
 #  - ./ramdisk-recovery-overlay/
