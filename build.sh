@@ -69,16 +69,16 @@ if $deviceinfo_kernel_clang_compile; then
             ln -sf $(which $tool) ${HOST_TOOLS}
         done
 
-        BUILD_TOOLS_BIN="${TMPDOWN}/build-tools/linux-x86/bin"
-        BUILD_TOOLS_PATH="${TMPDOWN}/build-tools/path/linux-x86"
+        BUILD_TOOLS_BIN="${TMPDOWN}/build-tools/${HOST_TAG}/bin"
+        BUILD_TOOLS_PATH="${TMPDOWN}/build-tools/path/${HOST_TAG}"
 
         EXTRA_TOYBOX_TOOLS="dd expr nproc tr"
         for tool in ${EXTRA_TOYBOX_TOOLS}
         do
-            ln -sf ../../linux-x86/bin/toybox "${BUILD_TOOLS_PATH}/${tool}"
+            ln -sf ../../${HOST_TAG}/bin/toybox "${BUILD_TOOLS_PATH}/${tool}"
         done
 
-        KERNEL_BUILD_TOOLS_BIN="${TMPDOWN}/kernel-build-tools/linux-x86/bin"
+        KERNEL_BUILD_TOOLS_BIN="${TMPDOWN}/kernel-build-tools/${HOST_TAG}/bin"
 
         PATH="$CLANG_PATH/bin:${BUILD_TOOLS_BIN}:${BUILD_TOOLS_PATH}:${KERNEL_BUILD_TOOLS_BIN}:${HOST_TOOLS}" \
             "$SCRIPT/build-kernel.sh" "${TMPDOWN}" "${TMP}/system" "${MENUCONFIG}"
