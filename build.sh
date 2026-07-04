@@ -89,7 +89,7 @@ if $deviceinfo_kernel_clang_compile; then
 
         KERNEL_BUILD_TOOLS_BIN="${TMPDOWN}/kernel-build-tools/${HOST_TAG}/bin"
 
-        PATH="$CLANG_PATH/bin:${BUILD_TOOLS_BIN}:${BUILD_TOOLS_PATH}:${KERNEL_BUILD_TOOLS_BIN}:${HOST_TOOLS}" \
+        PATH="$CLANG_PATH/bin:${BUILD_TOOLS_BIN}:${BUILD_TOOLS_PATH}:${KERNEL_BUILD_TOOLS_BIN}:${HOST_TOOLS}:/usr/bin:/bin" \
             "$SCRIPT/build-kernel.sh" "${TMPDOWN}" "${TMP}/system" "${MENUCONFIG}"
     else
         CC=clang \
