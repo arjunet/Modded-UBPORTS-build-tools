@@ -73,6 +73,15 @@ if $deviceinfo_kernel_clang_compile; then
         BUILD_TOOLS_PATH="${TMPDOWN}/build-tools/path/${HOST_TAG}"
 
         EXTRA_TOYBOX_TOOLS="dd expr nproc tr"
+        mkdir -p "${BUILD_TOOLS_PATH}"
+        if [ ! -e "${BUILD_TOOLS_PATH}/basename" ] && [ -x "${BUILD_TOOLS_BIN}/toybox" ]; then
+            for tool in $("${BUILD_TOOLS_BIN}/toybox" 2>/dev/null)
+            do
+                case "$tool" in
+                    [a-z]*) ln -sf ../../${HOST_TAG}/bin/toybox "${BUILD_TOOLS_PATH}/${tool}" ;;
+                esac
+            done
+        fi
         for tool in ${EXTRA_TOYBOX_TOOLS}
         do
             ln -sf ../../${HOST_TAG}/bin/toybox "${BUILD_TOOLS_PATH}/${tool}"
