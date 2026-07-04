@@ -217,6 +217,7 @@ setup_tooling() {
 
         if [ -n "$BUILD_TOOLS_BRANCH" ]; then
             if [ -n "$AARCH64_HOST" ]; then
+                BUILD_TOOLS_BRANCH="main-kernel-build-2024"
                 clone_if_not_existing "$AARCH64_TOOLCHAIN_BASE/prebuilts-build-tools-linux-arm64" "$BUILD_TOOLS_BRANCH" "build-tools"
                 clone_if_not_existing "$AARCH64_TOOLCHAIN_BASE/kernel-prebuilts-build-tools-linux-arm64" "$BUILD_TOOLS_BRANCH" "kernel-build-tools"
             else
