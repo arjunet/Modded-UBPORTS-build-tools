@@ -48,13 +48,62 @@ avb_add_hash_footer() {
     "$TMPDOWN/avb/avbtool" add_hash_footer --image "$bootimg" --partition_name "$part" --partition_size "$bytes" $extra_args
 }
 
+# Stage kernel modules for a standalone recovery partition image; unlike the
+# vendor_boot fragment case the bootloader loads recovery.img on its own, so
+# first stage init can only load modules shipped in the recovery ramdisk itself.
+stage_recovery_modules() {
+    mkdir -p "$TMPDOWN/recovery-modules"
+    item_in_array() { local item match="$1"; shift; for item; do [ "$item" = "$match" ] && return 0; done; return 1; }
+    modules_dep="$(find "$INSTALL_MOD_PATH"/ -type f -name modules.dep)"
+    modules="$(dirname "$modules_dep")"
+    modules_len=${#modules}
+    all_modules="$(find "$modules" -type f -name "*.ko*")"
+    module_files=()
+    set +x
+    while read -r mod; do
+        [ -z "$mod" ] && continue
+        mod_path="$(printf '%s\n' "$all_modules" | grep -E "/${mod%.ko}\.ko$" | head -n1)"
+        if [ -z "$mod_path" ]; then
+            echo "Missing the module file $mod included in modules.load.recovery"
+            continue
+        fi
+        # first stage init aborts on load list entries it cannot resolve, so
+        # only list the modules that were actually built
+        echo "$mod" >> "$TMPDOWN/recovery-modules/modules.load.recovery"
+        mod_path="${mod_path:$((modules_len+1))}"
+        dep_paths="$(sed -n "s|^$mod_path: ||p" "$modules_dep")"
+        for mod_file in $mod_path $dep_paths; do
+            item_in_array "$mod_file" "${module_files[@]}" && continue
+            module_files+=("$mod_file")
+        done
+    done < "$HERE/vendor-ramdisk-overlay/lib/modules/modules.load.recovery"
+    for mod_file in "${module_files[@]}"; do
+        cp "$modules/$mod_file" "$TMPDOWN/recovery-modules"
+        dep_line="/lib/modules/${mod_file##*/}:"
+        for dep in $(sed -n "s|^$mod_file: ||p" "$modules_dep"); do
+            dep_line="$dep_line /lib/modules/${dep##*/}"
+        done
+        echo "$dep_line" >> "$TMPDOWN/recovery-modules/modules.dep"
+    done
+    set -x
+    for f in modules.alias modules.softdep; do
+        [ -f "$modules/$f" ] && cp "$modules/$f" "$TMPDOWN/recovery-modules"
+    done
+    cp "$TMPDOWN/recovery-modules/modules.load.recovery" "$TMPDOWN/recovery-modules/modules.load"
+}
+
 if [ -d "$HERE/ramdisk-recovery-overlay" ] && [ -e "$RECOVERY_RAMDISK" ]; then
-    rm -rf "$TMPDOWN/ramdisk-recovery"
+    rm -rf "$TMPDOWN/ramdisk-recovery" "$TMPDOWN/recovery-modules"
     mkdir -p "$TMPDOWN/ramdisk-recovery"
     cd "$TMPDOWN/ramdisk-recovery"
 
     HAS_DYNAMIC_PARTITIONS=false
     [[ "$deviceinfo_kernel_cmdline $deviceinfo_kernel_vendor_cmdline" == *"systempart=/dev/mapper"* ]] && HAS_DYNAMIC_PARTITIONS=true
+
+    if [ "${deviceinfo_has_recovery_partition:-false}" = "true" ] && [ -n "$INSTALL_MOD_PATH" ] && \
+       [ -f "$HERE/vendor-ramdisk-overlay/lib/modules/modules.load.recovery" ] && [ "$deviceinfo_kernel_disable_modules" != "true" ]; then
+        stage_recovery_modules
+    fi
 
     fakeroot -- bash <<EOF
 gzip -dc "$RECOVERY_RAMDISK" | cpio -i
@@ -62,6 +111,10 @@ if [[ -n "$deviceinfo_unified_recovery_ui_density" && "$deviceinfo_unified_recov
     cp "$TMPDOWN/halium_bootable_recovery/res-$deviceinfo_unified_recovery_ui_density/images"/* "$TMPDOWN/ramdisk-recovery/res/images"
 fi
 cp -r "$HERE/ramdisk-recovery-overlay"/* "$TMPDOWN/ramdisk-recovery"
+if [ -d "$TMPDOWN/recovery-modules" ]; then
+    mkdir -p lib/modules
+    cp "$TMPDOWN/recovery-modules"/* lib/modules
+fi
 
 # Set values in prop.default based on deviceinfo
 echo "#" >> prop.default
@@ -91,7 +144,9 @@ EOF
     fi
 fi
 
-if [ -e "$RECOVERY_RAMDISK" ] && ([ "$deviceinfo_bootimg_has_init_boot_partition" = "true" ] || ([ "$deviceinfo_use_unified_recovery" = "true" ] && [ "${deviceinfo_has_recovery_partition:-false}" = "false" ])); then
+# devices with a recovery partition boot the plain recovery ramdisk from it,
+# so never wrap it into a fragment for them
+if [ "${deviceinfo_has_recovery_partition:-false}" = "false" ] && [ -e "$RECOVERY_RAMDISK" ] && ([ "$deviceinfo_bootimg_has_init_boot_partition" = "true" ] || [ "$deviceinfo_use_unified_recovery" = "true" ]); then
     mkdir -p "$TMPDOWN/recovery-ramdisk-fragment"
     cp "$RECOVERY_RAMDISK" "$TMPDOWN/recovery-ramdisk-fragment/ramdisk-recovery.img"
 
@@ -282,7 +337,7 @@ else
             VENDOR_RAMDISK_ARGS=(--ramdisk_type platform --ramdisk_name '' --vendor_ramdisk_fragment "$VENDOR_RAMDISK")
         fi
     fi
-    if [ -e "$RECOVERY_RAMDISK" ] && [ "$deviceinfo_bootimg_has_init_boot_partition" = "true" ]; then
+    if [ -e "$RECOVERY_RAMDISK" ] && [ "$deviceinfo_bootimg_has_init_boot_partition" = "true" ] && [ "${deviceinfo_has_recovery_partition:-false}" = "false" ]; then
         VENDOR_RAMDISK_ARGS+=(--ramdisk_type recovery --ramdisk_name 'recovery' --vendor_ramdisk_fragment "$RECOVERY_RAMDISK")
     fi
     if [ ${#VENDOR_RAMDISK_ARGS[@]} -ge 1 ]; then
@@ -308,6 +363,26 @@ fi
 if [ -n "$deviceinfo_has_recovery_partition" ] && $deviceinfo_has_recovery_partition; then
     RECOVERY="$(dirname "$OUT")/recovery.img"
     EXTRA_ARGS=""
+
+    # The bootloader only appends the vendor_boot bootconfig on normal boots, so
+    # recovery would lose all androidboot.* parameters (CONFIG_CMDLINE_FORCE ports
+    # do not get them from the bootloader cmdline either). Append the bootconfig
+    # with its trailer to the recovery ramdisk, where the kernel picks it up.
+    if [ -n "$deviceinfo_vendor_bootconfig_path" ] && [ -f "$HERE/$deviceinfo_vendor_bootconfig_path" ]; then
+        cp "$RECOVERY_RAMDISK" "$TMPDOWN/ramdisk-recovery.img-bootconfig"
+        RECOVERY_RAMDISK="$TMPDOWN/ramdisk-recovery.img-bootconfig"
+        python3 - "$RECOVERY_RAMDISK" "$HERE/$deviceinfo_vendor_bootconfig_path" <<'PYEOF'
+import struct, sys
+data = open(sys.argv[2], 'rb').read()
+if not data.endswith(b'\n'):
+    data += b'\n'
+data += b'\0' * (-len(data) % 4)
+with open(sys.argv[1], 'ab') as f:
+    f.write(data)
+    f.write(struct.pack('<II', len(data), sum(data) & 0xffffffff))
+    f.write(b'#BOOTCONFIG\n')
+PYEOF
+    fi
 
     if [ "$deviceinfo_bootimg_header_version" -ge 2 ]; then
         EXTRA_ARGS+=" --header_version 2 --dtb $DTB --dtb_offset $deviceinfo_flash_offset_dtb"
