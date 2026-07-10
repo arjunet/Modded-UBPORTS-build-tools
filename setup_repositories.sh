@@ -14,6 +14,18 @@ case "$kernel_arch" in
     *) ARCH="$kernel_arch" ;;
 esac
 
+HOST_TAG="linux-x86"
+# shellcheck disable=SC2154
+AARCH64_TOOLCHAIN_BASE="${deviceinfo_aarch64_toolchain_base:-https://gitlab.com/Azkali}"
+# shellcheck disable=SC2154
+AARCH64_PKG_BASE="${deviceinfo_aarch64_pkg_base:-https://gitlab.com/api/v4/projects/Azkali%2Fprebuilts-clang-host-linux-arm64/packages/generic}"
+# shellcheck disable=SC2154
+if [ "$(uname -m)" = "aarch64" ] && [ "${deviceinfo_disable_native_aarch64_toolchain:-false}" != "true" ]; then
+    HOST_TAG="linux-arm64"
+    AARCH64_HOST="true"
+fi
+export HOST_TAG AARCH64_HOST AARCH64_TOOLCHAIN_BASE AARCH64_PKG_BASE
+
 clone_if_not_existing() {
     local repo_url="$1"
     local repo_branch="$2"
@@ -56,6 +68,11 @@ drop_python_wrapper() {
 
 setup_gcc() {
     print_header "Setting up GCC repositories"
+
+    if [ -n "$AARCH64_HOST" ] && [ -z "$deviceinfo_kernel_gcc_toolchain_source" ]; then
+        print_info "Skipping x86 GCC prebuilts on aarch64 host; build with clang"
+        return
+    fi
 
     if [ -n "$deviceinfo_kernel_gcc_toolchain_source" ] && [ -n "$deviceinfo_kernel_gcc_toolchain_dir" ]; then
         fetch_tarball_if_not_existing "$deviceinfo_kernel_gcc_toolchain_source"
@@ -121,6 +138,10 @@ setup_clang() {
                 CLANG_BRANCH="main-kernel-build-2023"
                 CLANG_REVISION="r487747c"
                 ;;
+            15|16)
+                CLANG_BRANCH="main-kernel-build-2024"
+                CLANG_REVISION="r510928"
+                ;;
 
             *)
                 print_error "Clang is not supported with halium version '$deviceinfo_halium_version'"
@@ -129,10 +150,22 @@ setup_clang() {
         esac
     fi
 
-    clone_if_not_existing "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86" "$CLANG_BRANCH"
+    if [ -n "$AARCH64_HOST" ]; then
+        mkdir -p "$TMPDOWN/$HOST_TAG"
+        if [ ! -d "$TMPDOWN/$HOST_TAG/clang-$CLANG_REVISION" ]; then
+            print_info "Fetching native aarch64 clang-$CLANG_REVISION from package registry"
+            CLANG_PKG="$AARCH64_PKG_BASE/clang/$CLANG_BRANCH"
+            curl --location --fail "$CLANG_PKG/clang-$CLANG_REVISION.tar.gz.manifest" -o "$TMPDOWN/clang.manifest"
+            while read -r part; do
+                curl --location --fail --retry 5 --retry-all-errors "$CLANG_PKG/$part"
+            done < "$TMPDOWN/clang.manifest" | tar -C "$TMPDOWN/$HOST_TAG" -xzf -
+        fi
+    else
+        clone_if_not_existing "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86" "$CLANG_BRANCH" "$HOST_TAG"
+        rm -rf "$TMPDOWN/$HOST_TAG/.git" "$TMPDOWN/$HOST_TAG/"!("clang-$CLANG_REVISION")
+    fi
     # shellcheck disable=SC2034
-    CLANG_PATH="$TMPDOWN/linux-x86/clang-$CLANG_REVISION"
-    rm -rf "$TMPDOWN/linux-x86/.git" "$TMPDOWN/linux-x86/"!("clang-$CLANG_REVISION")
+    CLANG_PATH="$TMPDOWN/$HOST_TAG/clang-$CLANG_REVISION"
     drop_python_wrapper "$CLANG_PATH/bin/clang"
 
     if [ -n "$deviceinfo_kernel_llvm_compile" ] && $deviceinfo_kernel_llvm_compile; then
@@ -157,6 +190,8 @@ setup_tooling() {
     if [ -n "$deviceinfo_kernel_use_dtc_ext" ] && $deviceinfo_kernel_use_dtc_ext; then
         if [ -f "dtc_ext" ]; then
             print_info "dtc_ext - already exists, skipping download"
+        elif [ -n "$AARCH64_HOST" ]; then
+            curl --location "$AARCH64_TOOLCHAIN_BASE/prebuilts-misc-linux-arm64/-/raw/android10-gsi/linux-arm64/dtc/dtc" > dtc_ext
         else
             curl --location https://android.googlesource.com/platform/prebuilts/misc/+/refs/heads/android10-gsi/linux-x86/dtc/dtc?format=TEXT | base64 --decode > dtc_ext
         fi
@@ -172,14 +207,23 @@ setup_tooling() {
             13)
                 BUILD_TOOLS_BRANCH="master-kernel-build-2022"
                 ;;
+            15|16)
+                BUILD_TOOLS_BRANCH="main-kernel-build-2024"
+                ;;
             *)
                 BUILD_TOOLS_BRANCH="main-kernel-build-2023"
                 ;;
         esac
 
         if [ -n "$BUILD_TOOLS_BRANCH" ]; then
-            clone_if_not_existing "https://android.googlesource.com/platform/prebuilts/build-tools" "$BUILD_TOOLS_BRANCH"
-            clone_if_not_existing "https://android.googlesource.com/kernel/prebuilts/build-tools" "$BUILD_TOOLS_BRANCH" "kernel-build-tools"
+            if [ -n "$AARCH64_HOST" ]; then
+                BUILD_TOOLS_BRANCH="main-kernel-build-2024"
+                clone_if_not_existing "$AARCH64_TOOLCHAIN_BASE/prebuilts-build-tools-linux-arm64" "$BUILD_TOOLS_BRANCH" "build-tools"
+                clone_if_not_existing "$AARCH64_TOOLCHAIN_BASE/kernel-prebuilts-build-tools-linux-arm64" "$BUILD_TOOLS_BRANCH" "kernel-build-tools"
+            else
+                clone_if_not_existing "https://android.googlesource.com/platform/prebuilts/build-tools" "$BUILD_TOOLS_BRANCH"
+                clone_if_not_existing "https://android.googlesource.com/kernel/prebuilts/build-tools" "$BUILD_TOOLS_BRANCH" "kernel-build-tools"
+            fi
         fi
     fi
 
