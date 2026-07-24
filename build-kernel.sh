@@ -47,6 +47,9 @@ if [ -n "$deviceinfo_kernel_llvm_compile" ] && $deviceinfo_kernel_llvm_compile; 
     MAKEOPTS+=" LLVM=1 LLVM_IAS=1"
      # Have host compiler use LLD and compiler-rt.
     export HOSTLDFLAGS="-fuse-ld=lld --rtlib=compiler-rt"
+    # Module trees may post-process their .ko files with these outside the
+    # kbuild context, where LLVM=1 does not reach.
+    export READELF=llvm-readelf OBJCOPY=llvm-objcopy STRIP=llvm-strip NM=llvm-nm
 fi
 
 # Extra kernel repos are checked out next to the kernel and the object dir,
@@ -128,6 +131,32 @@ fi
 if [ "$deviceinfo_kernel_disable_modules" != "true" ]
 then
     make O="$OUT" $MAKEOPTS INSTALL_MOD_STRIP=1 INSTALL_MOD_PATH="$INSTALL_MOD_PATH" modules_install
+
+    # Module trees from the extra repos, each with its own kbuild Makefile.
+    # They are listed unordered: the Makefiles already name the Module.symvers
+    # they need, so the build order is derived from those references.
+    # shellcheck disable=SC2154
+    if [ -n "$deviceinfo_kernel_external_modules" ]; then
+        SCRIPT_DIR="$(dirname "$(realpath "$0")")"
+        ordered_modules="$(python3 "$SCRIPT_DIR/topo-sort-ext-modules.py" \
+            "$TMPDOWN" $deviceinfo_kernel_external_modules)"
+        for m in $ordered_modules; do
+            # M has to stay relative: module Kbuild files refer to their own
+            # sources as $(srctree)/$(src)/..., which only resolves when
+            # KBUILD_EXTMOD is relative to both the object and the kernel dir.
+            m_rel="$(realpath "$TMPDOWN/$m" --relative-to "$OUT")"
+            make -C "$TMPDOWN/$m" M="$m_rel" O="$OUT" \
+                KERNEL_SRC="$KERNEL_DIR" $MAKEOPTS -j"$(nproc --all)" modules
+            make -C "$TMPDOWN/$m" M="$m_rel" O="$OUT" \
+                KERNEL_SRC="$KERNEL_DIR" $MAKEOPTS \
+                INSTALL_MOD_PATH="$INSTALL_MOD_PATH" INSTALL_MOD_DIR="extra/$m" \
+                INSTALL_MOD_STRIP=1 \
+                INSTALL_HDR_PATH="$OUT/uapi-headers/usr" \
+                KERNEL_UAPI_HEADERS_DIR="$OUT/uapi-headers" \
+                modules_install
+        done
+        depmod -b "$INSTALL_MOD_PATH" "$(cat "$OUT/include/config/kernel.release")"
+    fi
 fi
 ls "$OUT/arch/$ARCH/boot/"*Image*
 
