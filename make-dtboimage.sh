@@ -35,4 +35,4 @@ for dtbo in "${DTBOS[@]}"; do
     i=$((i + 1))
 done
 
-python2 "$TMPDOWN/libufdt/utils/src/mkdtboimg.py" create "$OUT" $DTBO_ARGS
+"$TMPDOWN/libufdt/utils/src/mkdtboimg.py" create "$OUT" $DTBO_ARGS
