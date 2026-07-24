@@ -129,12 +129,23 @@ if [ "$deviceinfo_ramdisk_compression" != "gzip" ]; then
 fi
 
 if [ -d "$HERE/ramdisk-overlay" ]; then
-    cp "$RAMDISK" "${RAMDISK}-merged"
-    RAMDISK="${RAMDISK}-merged"
-    cd "$HERE/ramdisk-overlay"
-    find . | cpio -o -H newc | $COMPRESSION_CMD >> "$RAMDISK"
+    # Extract the original ramdisk into a temporary work directory
+    rm -rf "$TMPDOWN/ramdisk"
+    mkdir -p "$TMPDOWN/ramdisk"
+    cd "$TMPDOWN/ramdisk"
+    gzip -dc "$RAMDISK" | cpio -idmv
 
-    # Restore unoverlayed recovery ramdisk
+    # Overlay the contents from ramdisk-overlay
+    cp -r "$HERE/ramdisk-overlay/"* "$TMPDOWN/ramdisk/"
+
+    # Re‑pack the merged ramdisk
+    find . | cpio -o -H newc | $COMPRESSION_CMD > "${RAMDISK}-merged"
+    RAMDISK="${RAMDISK}-merged"
+
+    # Return to project root for the rest of the script
+    cd "$HERE"
+
+    # Restore unoverlayed recovery ramdisk if it was temporarily replaced
     if [ -f "$HERE/ramdisk-overlay/ramdisk-recovery.img" ] && [ -f "$TMPDOWN/ramdisk-recovery.img-original" ]; then
         mv "$TMPDOWN/ramdisk-recovery.img-original" "$HERE/ramdisk-overlay/ramdisk-recovery.img"
     fi
