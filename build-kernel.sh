@@ -49,12 +49,82 @@ if [ -n "$deviceinfo_kernel_llvm_compile" ] && $deviceinfo_kernel_llvm_compile; 
     export HOSTLDFLAGS="-fuse-ld=lld --rtlib=compiler-rt"
 fi
 
+# Extra kernel repos are checked out next to the kernel and the object dir,
+# so their Makefiles reach each other with paths like $(OUT_DIR)/../<dir>.
+export OUT_DIR="$OUT"
+
+# Device-provided build environment, e.g. Kconfig prefixes or module knobs.
+# Values must not contain spaces.
+# shellcheck disable=SC2154
+for kv in $deviceinfo_kernel_env; do
+    export "${kv?}"
+done
+
+# Pins the kernel release string, which stock-style module paths depend on
+# shellcheck disable=SC2154
+[ -n "$deviceinfo_kernel_localversion" ] && export LOCALVERSION="$deviceinfo_kernel_localversion"
+
+# Kconfig files from the extra repos, hooked in where the kernel sources
+# "$(KCONFIG_EXT_PREFIX)Kconfig.ext"
+# shellcheck disable=SC2154
+if [ -n "$deviceinfo_kernel_kconfig_ext_files" ]; then
+    mkdir -p "$OUT/kconfig_ext"
+    : > "$OUT/kconfig_ext/Kconfig.ext"
+    for f in $deviceinfo_kernel_kconfig_ext_files; do
+        cat "$TMPDOWN/$f" >> "$OUT/kconfig_ext/Kconfig.ext"
+    done
+    KCONFIG_EXT_PREFIX="$(realpath "$OUT/kconfig_ext" --relative-to "$KERNEL_DIR")/"
+    export KCONFIG_EXT_PREFIX
+fi
+
 cd "$KERNEL_DIR"
-make O="$OUT" $MAKEOPTS $deviceinfo_kernel_defconfig
+# A defconfig target, optionally followed by config fragments merged in the
+# order given. A fragment is a name from arch/$ARCH/configs, or a path
+# relative to $TMPDOWN when it contains a "/", so that extra repos can keep
+# their fragments in their own tree.
+set -- $deviceinfo_kernel_defconfig
+make O="$OUT" $MAKEOPTS "$1"
+shift
+for frag in "$@"; do
+    case "$frag" in
+        */*) frag="$TMPDOWN/$frag" ;;
+        *) frag="$KERNEL_DIR/arch/$ARCH/configs/$frag" ;;
+    esac
+    ./scripts/kconfig/merge_config.sh -m -O "$OUT" "$OUT/.config" "$frag"
+    make O="$OUT" $MAKEOPTS olddefconfig
+done
 if ${MENUCONFIG:-false}; then
     make O="$OUT" $MAKEOPTS menuconfig
 fi
 make O="$OUT" $MAKEOPTS -j$(nproc --all)
+# Compressed kernel images are not part of the default target
+# shellcheck disable=SC2154
+if [ -n "$deviceinfo_kernel_image_target" ]; then
+    make O="$OUT" $MAKEOPTS -j"$(nproc --all)" "$deviceinfo_kernel_image_target"
+fi
+
+# Device trees kept outside the kernel tree, built with the kernel's dtstree
+# override. The results are flattened into the standard boot/dts dir so that
+# make-bootimage and make-dtboimage find them by name.
+# shellcheck disable=SC2154
+if [ -n "$deviceinfo_kernel_dtstree" ]; then
+    # dt-bindings headers may include linux/kconfig.h, which needs the
+    # generated autoconf.h from the object tree
+    DTC_INCLUDE="$KERNEL_DIR/include $OUT/include"
+    # shellcheck disable=SC2154
+    for p in $deviceinfo_kernel_dtc_include; do
+        DTC_INCLUDE+=" $TMPDOWN/$p"
+    done
+    export DTC_INCLUDE
+    mkdir -p "$OUT/arch/$ARCH/boot/dts"
+    # base SoC tree first, device tree last so it wins on name collisions
+    for dtstree in $deviceinfo_kernel_dtstree; do
+        make O="$OUT" $MAKEOPTS dtstree="$(realpath "$TMPDOWN/$dtstree" --relative-to "$KERNEL_DIR")" dtbs
+        # -L: dts trees may reach sibling trees through symlinks
+        find -L "$TMPDOWN/$dtstree" \( -name '*.dtb' -o -name '*.dtbo' \) \
+            -exec cp -f {} "$OUT/arch/$ARCH/boot/dts/" \;
+    done
+fi
 if [ "$deviceinfo_kernel_disable_modules" != "true" ]
 then
     make O="$OUT" $MAKEOPTS INSTALL_MOD_STRIP=1 INSTALL_MOD_PATH="$INSTALL_MOD_PATH" modules_install

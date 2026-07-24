@@ -62,6 +62,9 @@ deviceinfo_kernel_source="https://gitlab.com/ubports/porting/community-ports/exa
 deviceinfo_kernel_source_branch="main"
 
 # Defconfig to use, located within the kernel repo (usually a file within arch/*/configs/)
+# May be followed by config fragments, merged in the order given. A fragment
+# is a name from the same dir, or a path relative to the download dir when it
+# contains a "/", e.g. "gki_defconfig private/devices/google/yumi/yumi_defconfig"
 deviceinfo_kernel_defconfig="halium_yumi_defconfig"
 
 # Extra kernel repositories, for kernels whose out-of-tree module trees or
@@ -77,6 +80,30 @@ deviceinfo_kernel_defconfig="halium_yumi_defconfig"
 
 # Extra repositories to clone with --depth 1 (big trees with no useful history)
 #deviceinfo_kernel_extra_repos_shallow="private/google-modules"
+
+# Kernel image target to build on top of the default one, for images the
+# default target does not produce, e.g. a compressed Image
+#deviceinfo_kernel_image_target="Image.lz4"
+
+# Kconfig files from the extra repos; concatenated and pulled into the kernel
+# Kconfig through KCONFIG_EXT_PREFIX
+#deviceinfo_kernel_kconfig_ext_files="private/devices/google/yumi/Kconfig.ext.yumi"
+
+# Extra KEY=VALUE pairs exported into the kernel and module build, e.g.
+# Kconfig prefix variables or module build knobs. Values must have no spaces.
+#deviceinfo_kernel_env="KCONFIG_EXT_MODULES_PREFIX=../ BCMDHD=4390"
+
+# Device tree dirs outside the kernel tree, built with the kernel's dtstree
+# override; the resulting dtb/dtbo files are then used through deviceinfo_dtb
+# and deviceinfo_dtbo as usual
+#deviceinfo_kernel_dtstree="private/devices/google/yumi/dts"
+
+# Extra include dirs for dtc; the kernel's own include dir is always used
+#deviceinfo_kernel_dtc_include="private/google-modules/soc/gs/include/dtc"
+
+# Value for CONFIG_LOCALVERSION; needed when stock-style partition images
+# expect a particular kernel release string
+#deviceinfo_kernel_localversion="-android14-11"
 
 # Kernel cmdline options, these are very device specific
 # Android based ports can usually take them from the Android device tree's `BoardConfig.mk`
