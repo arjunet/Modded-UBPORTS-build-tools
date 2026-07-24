@@ -155,7 +155,7 @@ if [ -d "$HERE/vendor-ramdisk-overlay" ]; then
 
     if [[ -f "$HERE/vendor-ramdisk-overlay/lib/modules/modules.load" && "$deviceinfo_kernel_disable_modules" != "true" ]]; then
         item_in_array() { local item match="$1"; shift; for item; do [ "$item" = "$match" ] && return 0; done; return 1; }
-        modules_dep="$(find "$INSTALL_MOD_PATH"/ -type f -name modules.dep)"
+        modules_dep="$(find "$INSTALL_MOD_PATH"/lib/modules/*/modules.dep)"
         modules="$(dirname "$modules_dep")" # e.g. ".../lib/modules/5.10.110-gb4d6c7a2f3a6"
         modules_len=${#modules} # e.g. 105
         all_modules="$(find "$modules" -type f -name "*.ko*")"
