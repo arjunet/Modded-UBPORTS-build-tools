@@ -24,7 +24,9 @@ PREFIX=$KERNEL_OBJ/arch/$ARCH/boot/dts/
 
 IFS=" " read -r -a DTBOS <<< "$deviceinfo_dtbo"
 IFS=" " read -r -a IDS <<< "$deviceinfo_dtbo_ids"
-DTBO_ARGS=""
+# Global mkdtimg flags, e.g. "--page_size=4096 --id=/:board_id --rev=/:board_rev"
+# (path-style values read each entry's id/rev from the dtbo itself)
+DTBO_ARGS="$deviceinfo_dtbo_flags"
 
 i=0
 for dtbo in "${DTBOS[@]}"; do
@@ -35,4 +37,11 @@ for dtbo in "${DTBOS[@]}"; do
     i=$((i + 1))
 done
 
-python2 "$TMPDOWN/libufdt/utils/src/mkdtboimg.py" create "$OUT" $DTBO_ARGS
+# Prefer the mkdtimg binary from the kernel build tools, if those were
+# fetched; otherwise use libufdt's python implementation.
+MKDTIMG="$TMPDOWN/kernel-build-tools/linux-x86/bin/mkdtimg"
+if [ -x "$MKDTIMG" ]; then
+    "$MKDTIMG" create "$OUT" $DTBO_ARGS
+else
+    python2 "$TMPDOWN/libufdt/utils/src/mkdtboimg.py" create "$OUT" $DTBO_ARGS
+fi
