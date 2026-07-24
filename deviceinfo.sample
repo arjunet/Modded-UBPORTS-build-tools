@@ -64,6 +64,20 @@ deviceinfo_kernel_source_branch="main"
 # Defconfig to use, located within the kernel repo (usually a file within arch/*/configs/)
 deviceinfo_kernel_defconfig="halium_yumi_defconfig"
 
+# Extra kernel repositories, for kernels whose out-of-tree module trees or
+# device trees live in their own git repos (Pixel/GKI kernels for example).
+# They are checked out next to the kernel, as "<dir>=<url>#<rev>" entries.
+# <rev> is a branch, a "refs/..." ref or a commit; leave it out for the
+# remote's default branch. The build does not patch them, so the branches
+# have to carry the port patches already.
+#deviceinfo_kernel_extra_repos="
+#private/devices=https://github.com/.../gs-6.1_devices#lineage-23.2
+#private/google-modules=https://github.com/.../gs-6.1_google-modules#lineage-23.2
+#"
+
+# Extra repositories to clone with --depth 1 (big trees with no useful history)
+#deviceinfo_kernel_extra_repos_shallow="private/google-modules"
+
 # Kernel cmdline options, these are very device specific
 # Android based ports can usually take them from the Android device tree's `BoardConfig.mk`
 deviceinfo_kernel_cmdline="console=ttyMSM0,115200n8 earlycon=msm_geni_serial,0xA84000 androidboot.console=ttyMSM0 printk.devkmsg=on androidboot.hardware=qcom video=vfb:640x400,bpp=32,memsize=3072000 androidboot.configfs=true loop.max_part=7 msm_rtb.filter=0x237 ehci-hcd.park=3 service_locator.enable=1 androidboot.memcg=1 cgroup.memory=nokmem androidboot.usbcontroller=a600000.dwc3 swiotlb=2048 androidboot.boot_devices=soc/1d84000.ufshc systempart=/dev/mapper/system"

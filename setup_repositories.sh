@@ -201,6 +201,42 @@ setup_tooling() {
     clone_if_not_existing "https://github.com/LineageOS/android_system_tools_mkbootimg" "lineage-20.0"
 }
 
+clone_extra_kernel_repo() {
+    local spec="$1"
+    local path="${spec%%=*}"
+    local url_rev="${spec#*=}"
+    local url="${url_rev%%#*}"
+    local rev=""
+    [ "$url_rev" != "$url" ] && rev="${url_rev#*#}"
+
+    if [ -e "$path/.git" ]; then
+        print_info "$path - already exists, skipping download"
+        return
+    fi
+
+    local fetch_args=()
+    # shellcheck disable=SC2154
+    case " $deviceinfo_kernel_extra_repos_shallow " in
+        *" $path "*) fetch_args+=(--depth 1) ;;
+    esac
+
+    mkdir -p "$path"
+    git -C "$path" init -q
+    git -C "$path" remote add origin "$url"
+    if [ -z "$rev" ]; then
+        git -C "$path" fetch "${fetch_args[@]}" origin HEAD
+        git -C "$path" checkout -q --detach FETCH_HEAD
+    elif [[ "$rev" =~ ^[0-9a-f]{40}$ || "$rev" == refs/* ]]; then
+        # a commit or a ref such as a tag: nothing to branch off
+        git -C "$path" fetch "${fetch_args[@]}" origin "$rev"
+        git -C "$path" checkout -q --detach FETCH_HEAD
+    else
+        # a branch: keep it checked out as one, the trees get worked on
+        git -C "$path" fetch "${fetch_args[@]}" origin "+refs/heads/$rev:refs/remotes/origin/$rev"
+        git -C "$path" checkout -q -B "$rev" "origin/$rev"
+    fi
+}
+
 setup_kernel() {
     print_header "Setting up kernel repositories"
 
@@ -209,6 +245,15 @@ setup_kernel() {
     KERNEL_DIR="${KERNEL_DIR%.*}"
     # shellcheck disable=SC2154
     clone_if_not_existing "$deviceinfo_kernel_source" "$deviceinfo_kernel_source_branch" "$KERNEL_DIR"
+
+    # Kernels that need more than their own sources: out-of-tree module trees,
+    # device trees. They are checked out next to the kernel and used as they
+    # are, so the patches have to be in the branches already.
+    # shellcheck disable=SC2154
+    local spec
+    for spec in $deviceinfo_kernel_extra_repos; do
+        clone_extra_kernel_repo "$spec"
+    done
 }
 
 setup_ramdisk() {
