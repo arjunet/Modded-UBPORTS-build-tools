@@ -63,6 +63,65 @@ avb_add_hash_footer() {
     "$TMPDOWN/avb/avbtool" add_hash_footer --image "$bootimg" --partition_name "$part" --partition_size "$bytes" $extra_args
 }
 
+# Copy the modules named on stdin, plus their dependencies, into
+# <staging>/lib/modules and rewrite modules.dep for that flat layout, the way
+# first-stage init expects it. Prints the load order, dependencies first.
+collect_modules() {
+    local staging="$1" modules_dep modules modules_len all_modules
+    local mod mod_path dep_paths mod_file name line deps m
+    local module_files=() load_order=()
+
+    modules_dep="$(find "$INSTALL_MOD_PATH"/ -type f -name modules.dep)"
+    modules="$(dirname "$modules_dep")" # e.g. ".../lib/modules/5.10.110-gb4d6c7a2f3a6"
+    modules_len=${#modules} # e.g. 105
+    all_modules="$(find "$modules" -type f -name "*.ko*")"
+
+    set +x
+    while read -r mod; do
+        mod="${mod##*/}"
+        [ -z "$mod" ] && continue
+        case "$mod" in \#*) continue ;; esac
+        mod_path="$(printf '%s\n' "$all_modules" | grep -E "/${mod%.ko}\.ko(\.[a-z0-9]+)?$" | head -n1)"
+        if [ -z "$mod_path" ]; then
+            echo "Missing the module file $mod" >&2
+            continue
+        fi
+        mod_path="${mod_path:$((modules_len+1))}" # drop absolute path prefix
+        dep_paths="$(sed -n "s|^$mod_path: ||p" "$modules_dep")"
+        # modules.dep lists dependencies depth-first, so load them in reverse
+        for mod_file in $(printf '%s\n' $dep_paths | tac) $mod_path; do
+            name="${mod_file##*/}"
+            case " ${load_order[*]} " in *" $name "*) continue ;; esac
+            load_order+=("$name")
+            module_files+=("$modules/$mod_file")
+        done
+    done
+    set -x
+
+    mkdir -p "$staging/lib/modules"
+    cp "${module_files[@]}" "$staging/lib/modules/"
+    for name in modules.alias modules.softdep; do
+        [ -f "$modules/$name" ] && cp "$modules/$name" "$staging/lib/modules/"
+    done
+
+    # rewrite modules.dep for the flat /lib/modules/*.ko layout
+    set +x
+    while read -r line; do
+        name="${line%%:*}"; name="${name##*/}"
+        [ -f "$staging/lib/modules/$name" ] || continue
+        printf '/lib/modules/%s:' "$name"
+        deps="${line#*:}"
+        if [ "$deps" ]; then
+            for m in $(basename -a $deps); do
+                printf ' /lib/modules/%s' "$m"
+            done
+        fi
+        echo
+    done < "$modules_dep" > "$staging/lib/modules/modules.dep"
+    printf '%s\n' "${load_order[@]}"
+    set -x
+}
+
 if [ -e "$RECOVERY_RAMDISK" ]; then
     rm -rf "$TMPDOWN/ramdisk-recovery"
     mkdir -p "$TMPDOWN/ramdisk-recovery"
@@ -154,43 +213,9 @@ if [ -d "$HERE/vendor-ramdisk-overlay" ]; then
     cd "$TMPDOWN/vendor-ramdisk"
 
     if [[ -f "$HERE/vendor-ramdisk-overlay/lib/modules/modules.load" && "$deviceinfo_kernel_disable_modules" != "true" ]]; then
-        item_in_array() { local item match="$1"; shift; for item; do [ "$item" = "$match" ] && return 0; done; return 1; }
-        modules_dep="$(find "$INSTALL_MOD_PATH"/ -type f -name modules.dep)"
-        modules="$(dirname "$modules_dep")" # e.g. ".../lib/modules/5.10.110-gb4d6c7a2f3a6"
-        modules_len=${#modules} # e.g. 105
-        all_modules="$(find "$modules" -type f -name "*.ko*")"
-        module_files=("$modules/modules.alias" "$modules/modules.dep" "$modules/modules.softdep")
-        set +x
-        while read -r mod; do
-            mod_path="$(echo -e "$all_modules" | grep "/${mod%.ko}.ko" || true)" # ".../kernel/.../mod.ko"
-            if [ -z "$mod_path" ]; then
-                echo "Missing the module file $mod included in modules.load"
-                continue
-            fi
-            mod_path="${mod_path:$((modules_len+1))}" # drop absolute path prefix
-            dep_paths="$(sed -n "s|^$mod_path: ||p" "$modules_dep")"
-            for mod_file in $mod_path $dep_paths; do # e.g. "kernel/.../mod.ko"
-                item_in_array "$modules/$mod_file" "${module_files[@]}" && continue # skip over already processed modules
-                module_files+=("$modules/$mod_file")
-            done
-        done < <(cat "$HERE/vendor-ramdisk-overlay/lib/modules/modules.load"* | sort | uniq)
-        set -x
-        mkdir -p "$TMPDOWN/vendor-ramdisk/lib/modules"
-        cp "${module_files[@]}" "$TMPDOWN/vendor-ramdisk/lib/modules"
-
-        # rewrite modules.dep for GKI /lib/modules/*.ko structure
-        set +x
-        while read -r line; do
-            printf '/lib/modules/%s:' "$(basename ${line%:*})"
-            deps="${line#*:}"
-            if [ "$deps" ]; then
-                for m in $(basename -a $deps); do
-                    printf ' /lib/modules/%s' "$m"
-                done
-            fi
-            echo
-        done < "$modules/modules.dep" | tee "$TMPDOWN/vendor-ramdisk/lib/modules/modules.dep"
-        set -x
+        # the overlay brings its own modules.load, so drop the generated order
+        cat "$HERE/vendor-ramdisk-overlay/lib/modules/modules.load"* | sort | uniq \
+            | collect_modules "$TMPDOWN/vendor-ramdisk" > /dev/null
     fi
 
     cp -r "$HERE/vendor-ramdisk-overlay"/* "$TMPDOWN/vendor-ramdisk"
@@ -313,6 +338,27 @@ else
         VENDOR_BOOT_IMAGE="$(dirname "$OUT")/vendor_$(basename "$OUT")"
         "$MKBOOTIMG" "${VENDOR_RAMDISK_ARGS[@]}" --vendor_cmdline "$deviceinfo_kernel_vendor_cmdline" --header_version $deviceinfo_bootimg_header_version --vendor_boot "$VENDOR_BOOT_IMAGE" $EXTRA_VENDOR_ARGS
         avb_add_hash_footer "$VENDOR_BOOT_IMAGE" "$deviceinfo_vendor_boot_partition_size"
+    fi
+
+    # Devices with a vendor_kernel_boot partition keep the first-stage modules
+    # and the dtb there instead of in the vendor_boot ramdisk.
+    if [[ "$deviceinfo_bootimg_has_vendor_kernel_boot_partition" = "true" \
+          && -n "$deviceinfo_vendor_kernel_boot_modules" \
+          && "$deviceinfo_kernel_disable_modules" != "true" ]]; then
+        VENDOR_KERNEL_STAGING="$TMPDOWN/vendor_kernel_boot-ramdisk"
+        VENDOR_KERNEL_RAMDISK="$TMPDOWN/ramdisk-vendor_kernel_boot.img"
+        rm -rf "$VENDOR_KERNEL_STAGING"
+        mkdir -p "$VENDOR_KERNEL_STAGING/lib/modules"
+        collect_modules "$VENDOR_KERNEL_STAGING" \
+            < "$HERE/$deviceinfo_vendor_kernel_boot_modules" \
+            > "$VENDOR_KERNEL_STAGING/lib/modules/modules.load"
+        (cd "$VENDOR_KERNEL_STAGING" && find . | cpio -o -H newc | $COMPRESSION_CMD > "$VENDOR_KERNEL_RAMDISK")
+
+        VENDOR_KERNEL_BOOT_IMAGE="$(dirname "$OUT")/vendor_kernel_$(basename "$OUT")"
+        "$MKBOOTIMG" --vendor_ramdisk "$VENDOR_KERNEL_RAMDISK" --pagesize "$deviceinfo_flash_pagesize" \
+            --header_version $deviceinfo_bootimg_header_version $EXTRA_VENDOR_KERNEL_ARGS \
+            --vendor_boot "$VENDOR_KERNEL_BOOT_IMAGE"
+        avb_add_hash_footer "$VENDOR_KERNEL_BOOT_IMAGE" "$deviceinfo_vendor_kernel_boot_partition_size"
     fi
 fi
 
