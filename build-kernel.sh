@@ -5,6 +5,8 @@ TMPDOWN=$1
 INSTALL_MOD_PATH=$2
 MENUCONFIG=$3
 HERE=$(pwd)
+LOGFILE="$(dirname "$TMPDOWN")/build.log"
+: > "$LOGFILE"
 source "${HERE}/deviceinfo"
 
 KERNEL_DIR="${TMPDOWN}/$(basename "${deviceinfo_kernel_source}")"
@@ -50,16 +52,16 @@ if [ -n "$deviceinfo_kernel_llvm_compile" ] && $deviceinfo_kernel_llvm_compile; 
 fi
 
 cd "$KERNEL_DIR"
-make O="$OUT" $MAKEOPTS $deviceinfo_kernel_defconfig
+make O="$OUT" $MAKEOPTS $deviceinfo_kernel_defconfig 2>&1 | tee -a "$LOGFILE"
 if ${MENUCONFIG:-false}; then
-    make O="$OUT" $MAKEOPTS menuconfig
+    make O="$OUT" $MAKEOPTS menuconfig 2>&1 | tee -a "$LOGFILE"
 fi
-make O="$OUT" $MAKEOPTS -j$(nproc --all)
+make O="$OUT" $MAKEOPTS -j$(nproc --all) 2>&1 | tee -a "$LOGFILE"
 if [ "$deviceinfo_kernel_disable_modules" != "true" ]
 then
-    make O="$OUT" $MAKEOPTS INSTALL_MOD_STRIP=1 INSTALL_MOD_PATH="$INSTALL_MOD_PATH" modules_install
+    make O="$OUT" $MAKEOPTS INSTALL_MOD_STRIP=1 INSTALL_MOD_PATH="$INSTALL_MOD_PATH" modules_install 2>&1 | tee -a "$LOGFILE"
 fi
-ls "$OUT/arch/$ARCH/boot/"*Image*
+ls "$OUT/arch/$ARCH/boot/"*Image* 2>&1 | tee -a "$LOGFILE"
 
 if [ -n "$deviceinfo_kernel_apply_overlay" ] && $deviceinfo_kernel_apply_overlay; then
     ${TMPDOWN}/ufdt_apply_overlay "$OUT/arch/arm64/boot/dts/qcom/${deviceinfo_kernel_appended_dtb}.dtb" \
