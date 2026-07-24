@@ -103,6 +103,11 @@ if [ -z "$deviceinfo_skip_dtbo_partition" ] || ! $deviceinfo_skip_dtbo_partition
     fi
 fi
 
+# Optional stock-style vendor_dlkm partition image
+if [ "$deviceinfo_kernel_build_vendor_dlkm" = "true" ]; then
+    "$SCRIPT/make-dlkmimage.sh" "${TMPDOWN}" "${TMP}/system" "${TMP}/partitions/vendor_dlkm.img"
+fi
+
 "$SCRIPT/make-bootimage.sh" "${TMPDOWN}" "${TMPDOWN}/KERNEL_OBJ" "${TMPDOWN}/halium-boot-ramdisk.img" \
     "${TMP}/partitions/boot.img" "${TMP}/system"
 if [ "$ONLY_KERNEL" = "true" ]; then
