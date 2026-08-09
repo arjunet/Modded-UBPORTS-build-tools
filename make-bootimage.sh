@@ -287,7 +287,20 @@ if [[ -d "$HERE/vendor-ramdisk-overlay" && -z "$deviceinfo_kernel_vendor_cmdline
 fi
 
 if [ "$deviceinfo_bootimg_header_version" -le 2 ]; then
-    "$MKBOOTIMG" --kernel "$KERNEL" --ramdisk "$RAMDISK" --cmdline "$deviceinfo_kernel_cmdline" --header_version $deviceinfo_bootimg_header_version -o "$OUT" --os_version $deviceinfo_bootimg_os_version --os_patch_level $deviceinfo_bootimg_os_patch_level $EXTRA_ARGS
+    "$MKBOOTIMG" --kernel "$KERNEL" --ramdisk "$RAMDISK" \
+    --cmdline "$deviceinfo_kernel_cmdline" \
+    --header_version $deviceinfo_bootimg_header_version \
+    -o "$OUT" \
+    --os_version $deviceinfo_bootimg_os_version \
+    --os_patch_level $deviceinfo_bootimg_os_patch_level \
+    --base $deviceinfo_flash_offset_base \
+    --kernel_offset $deviceinfo_flash_offset_kernel \
+    --ramdisk_offset $deviceinfo_flash_offset_ramdisk \
+    --second_offset $deviceinfo_flash_offset_second \
+    --tags_offset $deviceinfo_flash_offset_tags \
+    --pagesize $deviceinfo_flash_pagesize \
+    --dtb $DTB \
+    --dtb_offset $deviceinfo_flash_offset_dtb
 else
     if ([ -n "$deviceinfo_bootimg_has_init_boot_partition" ] && [ "$deviceinfo_bootimg_has_init_boot_partition" == "true" ]) || [ -n "$deviceinfo_init_boot_partition_size" ]; then
         INIT_BOOT_IMAGE="$(dirname "$OUT")/init_$(basename "$OUT")"
