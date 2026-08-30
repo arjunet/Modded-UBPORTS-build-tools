@@ -140,6 +140,20 @@ cd "$OUTPUT/rootfs"
 print_header "Extracting rootfs..."
 XZ_OPT="-T0" tar xpzf "../$file" --numeric-owner -C system
 
+# Apply local rootfs package overrides, if the device tree ships any.
+# Put patched .deb(s) in  <device-repo>/rootfs-overrides/<armhf|arm64>/  and
+# they get unpacked over the stock rootfs here (plain file replacement, no
+# maintainer scripts run). Used e.g. for a libhybris built with the 32-bit
+# struct timespec fix on 24.04 armhf.
+OVERRIDE_DIR="${HERE}/rootfs-overrides/${ROOTFS_ARCH}"
+if [ -d "$OVERRIDE_DIR" ]; then
+    for deb in "$OVERRIDE_DIR"/*.deb; do
+        [ -e "$deb" ] || continue
+        print_header "Applying rootfs override: $(basename "$deb")"
+        dpkg-deb -x "$deb" system/
+    done
+fi
+
 # Enable SSH and USB tethering, and disable secure ADBD, for debugging in devel-flashable builds
 echo "start on startup" > system/etc/init/ssh.override
 echo "exec /usr/sbin/sshd -D -o PasswordAuthentication=yes -o PermitEmptyPasswords=yes" >> system/etc/init/ssh.override
